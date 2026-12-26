@@ -28,6 +28,10 @@ import argparse
 import threading
 from typing import Optional
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 # Dual-mode import so this file works in both layouts:
 #   1. Monorepo / standalone:  building_blocks.py sits next to this file (sibling import)
 #   2. course2-supplement repo: building_blocks/ is a top-level package; we add the
@@ -252,10 +256,10 @@ database fills with binary data.
         upload_batches = [(10, 200), (50, 200), (200, 200)]  # (count, KB per photo)
 
         metadata_query_times = []
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         for batch_idx, (count, kb) in enumerate(upload_batches, 1):
-            batch_start = time.time()
+            batch_start = time.perf_counter()
             for i in range(count):
                 meta = self.fake_metadata(i)
                 blob = self.generate_fake_image(kb)
@@ -265,12 +269,12 @@ database fills with binary data.
                     "uploaded_at": meta["uploaded_at"],
                     "image_blob": blob,
                 })
-            insert_time = time.time() - batch_start
+            insert_time = time.perf_counter() - batch_start
 
             # Now run a pure-metadata query and time it
-            query_start = time.time()
+            query_start = time.perf_counter()
             rows = db.select("photos", where_clause="topic = ?", params=["sunset"])
-            query_time = time.time() - query_start
+            query_time = time.perf_counter() - query_start
             metadata_query_times.append(query_time)
 
             db_size_bytes = os.path.getsize(os.path.join(self.workspace, "naive.db"))
@@ -290,7 +294,7 @@ database fills with binary data.
             )
             print()
 
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         self.experiment_times['experiment_1'] = total_time
 
         print(f"📊 Naive Storage Statistics:")
@@ -298,9 +302,13 @@ database fills with binary data.
               f"{os.path.getsize(os.path.join(self.workspace, 'naive.db')) / (1024*1024):.1f} MB")
         print(f"   ⏱️  Metadata query time progression (ms): "
               f"{[round(t*1000, 1) for t in metadata_query_times]}")
-        print(f"   📈 Query slowed by "
-              f"{(metadata_query_times[-1] / metadata_query_times[0]):.1f}x "
-              f"between batch 1 and batch 3")
+        if metadata_query_times[0] > 0:
+            print(f"   📈 Query slowed by "
+                  f"{(metadata_query_times[-1] / metadata_query_times[0]):.1f}x "
+                  f"between batch 1 and batch 3")
+        else:
+            print("   📈 Query slowdown between batch 1 and batch 3: not measurable "
+                  "(batch 1 was too fast to time)")
 
         self.print_warning(
             "The database had to wade through MB of binary data just to answer a "
@@ -397,10 +405,10 @@ lean because it never has to hold a single byte of image data.
         self.typewriter_print("\n🚀 Uploading through Service → File Store + Relational DB...\n")
         upload_batches = [(10, 200), (50, 200), (200, 200)]
         metadata_query_times = []
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         for batch_idx, (count, kb) in enumerate(upload_batches, 1):
-            batch_start = time.time()
+            batch_start = time.perf_counter()
             for i in range(count):
                 meta = self.fake_metadata(i)
                 blob = self.generate_fake_image(kb)
@@ -410,11 +418,11 @@ lean because it never has to hold a single byte of image data.
                     "uploaded_at": meta["uploaded_at"],
                     "content": blob,
                 })
-            insert_time = time.time() - batch_start
+            insert_time = time.perf_counter() - batch_start
 
-            query_start = time.time()
+            query_start = time.perf_counter()
             rows = db.select("photos", where_clause="topic = ?", params=["sunset"])
-            query_time = time.time() - query_start
+            query_time = time.perf_counter() - query_start
             metadata_query_times.append(query_time)
 
             db_size_bytes = os.path.getsize(os.path.join(self.workspace, "split.db"))
@@ -436,7 +444,7 @@ lean because it never has to hold a single byte of image data.
             )
             print()
 
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         self.experiment_times['experiment_2'] = total_time
 
         print(f"📊 Split Storage Statistics:")
@@ -579,16 +587,16 @@ immediately while the thumbnail appears moments later.
 
         self.typewriter_print("\n🚀 Uploading 5 photos through the async pipeline...\n")
         upload_times = []
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         for i in range(5):
             blob = self.generate_fake_image(1024)  # 1 MB photo
-            t0 = time.time()
+            t0 = time.perf_counter()
             response = upload_service.handle_request("/upload", data={
                 "filename": f"travel_{i:03d}.jpg",
                 "content": blob,
             })
-            t_upload = time.time() - t0
+            t_upload = time.perf_counter() - t0
             upload_times.append(t_upload)
             self.typewriter_print(
                 f"📤 Upload #{i+1} acknowledged in {t_upload*1000:.0f}ms "
@@ -615,7 +623,7 @@ immediately while the thumbnail appears moments later.
             time.sleep(2)
             elapsed += 2
 
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         self.experiment_times['experiment_3'] = total_time
 
         # Show how many DB rows now have thumbnails
@@ -726,17 +734,17 @@ hood — same pattern you already know.
         def fetch_via_cdn(region: str, file_id: str) -> float:
             """Return the wall-clock latency for one fetch via the regional CDN."""
             edge = edge_caches[region]
-            t0 = time.time()
+            t0 = time.perf_counter()
             cached = edge.get(file_id)
             if cached is not None:
                 time.sleep(edge_latency)  # edge hit
-                return time.time() - t0
+                return time.perf_counter() - t0
 
             # cache miss — pull from origin, populate edge
             time.sleep(origin_latency[region])
             content = file_store.retrieve_file(file_id)
             edge.set(file_id, content, ttl_seconds=300)
-            return time.time() - t0
+            return time.perf_counter() - t0
 
         # Workload: 30 reads per region, half on the same hot photo, half random
         regions = list(edge_caches.keys())

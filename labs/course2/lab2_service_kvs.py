@@ -30,6 +30,10 @@ import argparse
 import threading
 from typing import Optional
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 # Dual-mode import so this file works in both layouts:
 #   1. Monorepo / standalone:  building_blocks.py sits next to this file (sibling import)
 #   2. course2-supplement repo: building_blocks/ is a top-level package; we add the
@@ -262,18 +266,18 @@ add up and the DB query count climb.
         total_requests = 200
         hot_article_id = 7
         latencies = []
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         self.typewriter_print("\n🚀 Sending 200 reads (80% on the hot article)...\n")
         for i in range(total_requests):
             article_id = hot_article_id if random.random() < 0.8 else random.randint(1, 100)
-            t0 = time.time()
+            t0 = time.perf_counter()
             service.handle_request("/article", data={"article_id": article_id})
-            latencies.append(time.time() - t0)
+            latencies.append(time.perf_counter() - t0)
             if (i + 1) % 50 == 0:
                 self.direct_print(f"   📊 Completed {i+1}/{total_requests} reads")
 
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         self.experiment_times['experiment_1'] = total_time
 
         db_query_count = db.get_stats()['query_count'] - baseline_queries
@@ -384,14 +388,14 @@ the average latency drop as the cache warms up.
         hot_article_id = 7
         latencies = []
         hit_rate_progression = []
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         self.typewriter_print("\n🚀 Sending 200 reads through Service + cache + DB...\n")
         for i in range(total_requests):
             article_id = hot_article_id if random.random() < 0.8 else random.randint(1, 100)
-            t0 = time.time()
+            t0 = time.perf_counter()
             service.handle_request("/article", data={"article_id": article_id})
-            latencies.append(time.time() - t0)
+            latencies.append(time.perf_counter() - t0)
             if (i + 1) % 50 == 0:
                 rate = hits["count"] / (i + 1)
                 hit_rate_progression.append(rate)
@@ -401,7 +405,7 @@ the average latency drop as the cache warms up.
                     f"DB queries so far: {db.get_stats()['query_count'] - baseline_queries}"
                 )
 
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         self.experiment_times['experiment_2'] = total_time
 
         avg_latency_ms = (sum(latencies) / len(latencies)) * 1000
@@ -496,7 +500,7 @@ Watch how stale data appears (or doesn't) for readers in each strategy.
         cache = KeyValueStore("invalidation_cache", max_size=200)
 
         article_id = 42
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         def read_with_cache_aside(strategy_label: str):
             """Cache-aside read. Logs whether the read was stale."""
@@ -585,7 +589,7 @@ Watch how stale data appears (or doesn't) for readers in each strategy.
         if "ANOTHER" in r2["body"]:
             self.print_result("FRESH DATA. Write-through invalidation worked — no stale read.")
 
-        self.experiment_times['experiment_3'] = time.time() - start_time
+        self.experiment_times['experiment_3'] = time.perf_counter() - start_time
 
         self.print_header("EXPERIMENT 3 REFLECTIONS", style="sub")
 
@@ -694,7 +698,7 @@ You'll simulate this scenario, then apply two fixes:
         )
         results_a = []
         threads = []
-        t0 = time.time()
+        t0 = time.perf_counter()
         for i in range(concurrent_readers):
             t = threading.Thread(target=vulnerable_read, args=(i, results_a))
             threads.append(t)
@@ -702,7 +706,7 @@ You'll simulate this scenario, then apply two fixes:
             t.start()
         for t in threads:
             t.join()
-        elapsed_a = time.time() - t0
+        elapsed_a = time.perf_counter() - t0
         db_queries_a = db.get_stats()['query_count'] - db_query_count_start
 
         print(f"\n📊 Scenario A Results:")
@@ -754,7 +758,7 @@ You'll simulate this scenario, then apply two fixes:
         )
         results_b = []
         threads = []
-        t0 = time.time()
+        t0 = time.perf_counter()
         for i in range(concurrent_readers):
             t = threading.Thread(target=coalesced_read, args=(i, results_b))
             threads.append(t)
@@ -762,7 +766,7 @@ You'll simulate this scenario, then apply two fixes:
             t.start()
         for t in threads:
             t.join()
-        elapsed_b = time.time() - t0
+        elapsed_b = time.perf_counter() - t0
         db_queries_b = db.get_stats()['query_count'] - db_query_count_start_b
 
         print(f"\n📊 Scenario B Results:")
